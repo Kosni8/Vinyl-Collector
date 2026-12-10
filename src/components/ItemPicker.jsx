@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import Sheet from './Sheet.jsx'
 import SearchField from './SearchField.jsx'
 import { useData } from '../lib/store.jsx'
+import { VinylColorLabel } from './VinylDot.jsx'
 
 /** Lets the user choose a record from the collection. */
 export default function ItemPicker({ open, onClose, onPick, title = 'Platte wählen', allowClear, filter, hint }) {
@@ -30,6 +31,8 @@ export default function ItemPicker({ open, onClose, onPick, title = 'Platte wäh
             <span>
               <strong>{it.title}</strong>
               <small>{it.artist}</small>
+              {/* which pressing: several copies of one album can be told apart */}
+              <VinylColorLabel item={it} showSigned={false} />
             </span>
           </button>
         ))}
