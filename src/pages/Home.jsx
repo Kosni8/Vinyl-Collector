@@ -4,7 +4,7 @@ import { useData, SHELF_SLOTS } from '../lib/store.jsx'
 import { supabase, uploadPhoto, deletePhoto } from '../lib/supabase.js'
 import { textOn, tint } from '../lib/color.js'
 import { useWantlist } from '../lib/wantlist.js'
-import { getRelease } from '../lib/discogs.js'
+import { getRelease, fromRelease } from '../lib/discogs.js'
 import { useAddToCollection, getReleaseCached } from '../lib/collect.js'
 import { orderDateText, isDue, sortOrders, isPlaceholder, setPendingPlaceholder } from '../lib/orders.js'
 import { startSearch } from './Search.jsx'
@@ -61,7 +61,8 @@ function ImageButton({ className, onFile, children, label }) {
 function distinctDiscs(item) {
   if (!item) return []
   const discs = discsOf(item)
-  const same = discs.every((d) => JSON.stringify(d) === JSON.stringify(discs[0]))
+  const look = ({ size, ...d }) => JSON.stringify(d) // a different size alone does not show
+  const same = discs.every((d) => look(d) === look(discs[0]))
   return same ? [] : discs
 }
 
@@ -71,7 +72,7 @@ function DiscChoice({ item, value, onChange }) {
     <div className="chips">
       {distinctDiscs(item).map((d, i) => (
         <button type="button" key={i} className={'chip' + ((value ?? 0) === i ? ' on' : '')} onClick={() => onChange(i)}>
-          <VinylDot color={d.colors} pattern={d.pattern} cover={item.thumb_url} size={20} shape={d.shape} /> Platte {i + 1}
+          <VinylDot color={d.colors} pattern={d.pattern} cover={d.picture || item.thumb_url} size={20} shape={d.shape} /> Platte {i + 1}
           {d.name ? <span className="chip-sub">{d.name}</span> : null}
         </button>
       ))}
@@ -628,6 +629,7 @@ function Ordered() {
           <ItemForm
             defaults={vinylFormatDefaults(arrived.data.release.formats)}
             cover={arrived.order.thumb_url}
+            images={fromRelease(arrived.data.release).images}
             submitLabel="Hinzufügen"
             busy={busy}
             onSubmit={save}
@@ -638,7 +640,20 @@ function Ordered() {
   )
 }
 
+// Records of an album that look different, each once (for the dots on its spine).
+function spineDiscs(item) {
+  const seen = new Set()
+  return discsOf(item).filter(({ size, ...d }) => {
+    const key = JSON.stringify(d)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 function Spine({ item, label, onClick, tilt }) {
+  // the variant at a glance: a small record in its colours and pattern at the bottom
+  const dots = item ? spineDiscs(item).slice(0, 3) : []
   return (
     <button
       className={'spine' + (item ? '' : ' empty') + (tilt ? ' tilt' : '')}
@@ -647,9 +662,16 @@ function Spine({ item, label, onClick, tilt }) {
       aria-label={item ? `${label ? label + ': ' : ''}${item.title} – ${item.artist}` : 'Leerer Platz'}
     >
       {item && (
-        <span className="spine-text">
-          <Marquee vertical speed={22} text={`${item.title} – ${item.artist}`} />
-        </span>
+        <>
+          <span className="spine-text" style={{ bottom: 8 + dots.length * 18 }}>
+            <Marquee vertical speed={22} text={`${item.title} – ${item.artist}`} />
+          </span>
+          <span className="spine-dots">
+            {dots.map((d, i) => (
+              <VinylDot key={i} color={d.colors} pattern={d.pattern} cover={d.picture || item.thumb_url} shape={d.shape} size={16} />
+            ))}
+          </span>
+        </>
       )}
     </button>
   )

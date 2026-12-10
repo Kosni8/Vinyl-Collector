@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useData } from '../lib/store.jsx'
 import { removeFromDiscogsCollection } from '../lib/discogs.js'
 import { uploadPhoto, deletePhoto } from '../lib/supabase.js'
-import { dateDe, formatTextDefaults, shapeName, conditionName, discsOf } from '../lib/format.js'
+import { dateDe, formatTextDefaults, shapeName, conditionName, discsOf, sizesOf } from '../lib/format.js'
 import RecordDetails from '../components/RecordDetails.jsx'
 import Sheet from '../components/Sheet.jsx'
 import Loader from '../components/Loader.jsx'
@@ -118,7 +118,7 @@ export default function ItemDetail() {
         <VinylColorLabel item={item} />
         <dl className="facts copy-facts">
           {(item.size || item.disc_count) && (
-            <div><dt>Format</dt><dd>{[item.size, `${item.disc_count ?? discsOf(item).length}× Vinyl`].filter(Boolean).join(' · ')}</dd></div>
+            <div><dt>Format</dt><dd>{[sizesOf(item).join(' + ') || null, `${item.disc_count ?? discsOf(item).length}× Vinyl`].filter(Boolean).join(' · ')}</dd></div>
           )}
           {shapeText(item) && <div><dt>Form</dt><dd>{shapeText(item)}</dd></div>}
           {item.number_no != null && (
@@ -146,7 +146,7 @@ export default function ItemDetail() {
         <button className="btn danger block" disabled={busy} onClick={remove}>Aus Sammlung löschen</button>
       </div>
       <Sheet open={editing} onClose={() => !busy && setEditing(false)} title="Exemplar bearbeiten" full>
-        <ItemForm initial={item} defaults={formatTextDefaults(item.format)} cover={item.thumb_url} submitLabel="Speichern" busy={busy} onSubmit={save} />
+        <ItemForm initial={item} defaults={formatTextDefaults(item.format)} cover={item.thumb_url} images={item.images ?? []} submitLabel="Speichern" busy={busy} onSubmit={save} />
       </Sheet>
     </RecordDetails>
   )
