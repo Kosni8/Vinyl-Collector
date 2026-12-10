@@ -6,7 +6,8 @@ import Sheet from '../components/Sheet.jsx'
 import Loader from '../components/Loader.jsx'
 import SearchField from '../components/SearchField.jsx'
 import { VinylDot } from '../components/VinylDot.jsx'
-import { money, VINYL_PATTERNS, SIZES, sizeOf, COLOR_GROUPS, colorGroupsOfItem, patternsOfItem } from '../lib/format.js'
+import { useScrollRestore } from '../lib/scroll.js'
+import { money, VINYL_PATTERNS, SIZES, sizesOf, COLOR_GROUPS, colorGroupsOfItem, patternsOfItem } from '../lib/format.js'
 
 const SORTS = {
   added: { label: 'Hinzugefügt', fn: (a, b) => new Date(a.added_at) - new Date(b.added_at), defaultAsc: false },
@@ -23,7 +24,7 @@ const SORTS = {
 }
 
 // Remember the view between tab switches.
-const memory = { q: '', sort: 'artist', asc: true, colors: [], patterns: [], sizes: [], signed: false }
+const memory = { q: '', sort: 'artist', asc: true, colors: [], patterns: [], sizes: [], signed: false, scrollY: 0 }
 
 const toggle = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
 
@@ -38,9 +39,11 @@ export default function Collection() {
   const [sizes, setSizes] = useState(memory.sizes)
   const [filterOpen, setFilterOpen] = useState(false)
   Object.assign(memory, { q, sort, asc, colors, patterns, sizes, signed })
+  // back from a record: same place in the list, not the top
+  useScrollRestore(memory, !loading)
   const activeFilters = colors.length + patterns.length + sizes.length + (signed ? 1 : 0)
 
-  const sizeOptions = useMemo(() => SIZES.filter((sz) => items.some((i) => sizeOf(i) === sz)), [items])
+  const sizeOptions = useMemo(() => SIZES.filter((sz) => items.some((i) => sizesOf(i).includes(sz))), [items])
   const groupsById = useMemo(() => new Map(items.map((i) => [i.id, colorGroupsOfItem(i)])), [items])
   const patternsById = useMemo(() => new Map(items.map((i) => [i.id, patternsOfItem(i)])), [items])
 
@@ -51,7 +54,7 @@ export default function Collection() {
         (!s || i.title.toLowerCase().includes(s) || i.artist.toLowerCase().includes(s)) &&
         (!colors.length || colors.some((g) => groupsById.get(i.id).has(g))) &&
         (!patterns.length || patterns.some((p) => patternsById.get(i.id).has(p))) &&
-        (!sizes.length || sizes.includes(sizeOf(i))) &&
+        (!sizes.length || sizes.some((sz) => sizesOf(i).includes(sz))) &&
         (!signed || i.signed),
     )
     const { fn, directional } = SORTS[sort]
@@ -105,7 +108,7 @@ export default function Collection() {
         <p className="muted small">{list.length} von {items.length} Platten</p>
       )}
       {!loading && items.length > 0 && !list.length && <p className="muted center">Nichts gefunden.</p>}
-      <div className="record-list" style={profile?.fav_icon_color ? { '--fav-icon': profile.fav_icon_color } : undefined}>
+      <div className="record-list" onClickCapture={() => (memory.scrollY = window.scrollY)} style={profile?.fav_icon_color ? { '--fav-icon': profile.fav_icon_color } : undefined}>
         {list.map((it) => (
           <RecordRow key={it.id} to={`/sammlung/${it.id}`} item={it} fav={profile?.fav_album_id === it.id} />
         ))}

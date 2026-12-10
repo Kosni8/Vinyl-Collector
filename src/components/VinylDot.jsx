@@ -407,7 +407,8 @@ export function VinylDisc({ item, disc = 0 }) {
   return (
     <span className={'vinyl-disc' + (isShaped(d.shape) ? ' shaped' : '')}>
       <span className="vinyl-rot">
-        <VinylArt big colors={d.colors} pattern={d.pattern} cover={item.cover_url} label={item.cover_url} shape={d.shape} />
+        {/* an own picture disc picture is shown whole, without the cover as label on top */}
+        <VinylArt big colors={d.colors} pattern={d.pattern} cover={d.picture || item.cover_url} label={d.picture ? null : item.cover_url} shape={d.shape} />
       </span>
     </span>
   )
@@ -423,7 +424,7 @@ export function VinylColorLabel({ item, showSigned = true }) {
     <span className="vinyl-label">
       <span className="vinyl-dots">
         {discs.map((d, i) => (
-          <VinylDot key={i} color={d.colors} pattern={d.pattern} cover={item.thumb_url} shape={d.shape} />
+          <VinylDot key={i} color={d.colors} pattern={d.pattern} cover={d.picture || item.thumb_url} shape={d.shape} />
         ))}
       </span>
       <span className="vinyl-label-text">{allSame ? name(discs[0]) : discs.map(name).join(' + ')}</span>

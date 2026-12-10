@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import { uploadPhoto } from '../lib/supabase.js'
+import { fetchImageBlob } from '../lib/discogs.js'
+import ImageCropper from './ImageCropper.jsx'
 import {
   VINYL_COLORS,
   VINYL_PATTERNS,
@@ -9,6 +12,7 @@ import {
   MAX_DISCS,
   MAX_DISC_COLORS,
   colorsName,
+  allPresetColors,
   discsOf,
   patternList,
 } from '../lib/format.js'
@@ -26,7 +30,90 @@ function togglePattern(value, id) {
   return next.length ? patternList(next.join(',')).join(',') : 'solid'
 }
 
-const SIGNED_ITEMS = ['Art-Card', 'Vinyl Sized', 'Poster', 'Cover']
+const SIGNED_ITEMS = ['Art-Card', 'Postcard Size', 'Vinyl Sized', 'Poster', 'Cover']
+
+/** A disc's look without its size (size has its own row in the form). */
+const lookOf = ({ size, ...look }) => JSON.stringify(look)
+
+/**
+ * Picture of a Picture Disc: one of the Discogs pictures or an own photo, cut round
+ * in the cropper and saved right away. Empty = the cover is used, like before.
+ */
+function PictureField({ value, images, onChange }) {
+  const [crop, setCrop] = useState(null) // blob being cut
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const open = async (load) => {
+    setError(null)
+    setBusy(true)
+    try {
+      setCrop(await load())
+    } catch (e) {
+      setError('Bild nicht ladbar: ' + e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <label className="field-label">Bild der Picture Disc</label>
+      <div className="picture-row">
+        {value ? (
+          <span className="picture-current">
+            <img src={value} alt="" />
+            <button type="button" className="link-btn small-link" onClick={() => onChange(null)}>Entfernen (Cover nehmen)</button>
+          </span>
+        ) : (
+          <span className="muted small">Noch kein eigenes Bild, das Cover wird genommen. Bild antippen und rund zuschneiden:</span>
+        )}
+      </div>
+      <div className="picture-choices">
+        {images.map((im, i) => (
+          <button type="button" key={i} className="picture-choice" disabled={busy} onClick={() => open(() => fetchImageBlob(im.uri))}>
+            <img src={im.uri150 || im.uri} alt="" loading="lazy" />
+          </button>
+        ))}
+        <label className={'picture-choice own' + (busy ? ' disabled' : '')}>
+          <CameraIcon width={20} height={20} />
+          <small>Eigenes</small>
+          <input
+            type="file"
+            accept="image/*"
+            hidden
+            disabled={busy}
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              e.target.value = ''
+              if (f) setCrop(f)
+            }}
+          />
+        </label>
+      </div>
+      {busy && <p className="muted small">Lädt …</p>}
+      {error && <p className="error small">{error}</p>}
+      {crop && (
+        <ImageCropper
+          file={crop}
+          round
+          maxSize={1000}
+          title="Picture Disc"
+          onCancel={() => setCrop(null)}
+          onDone={async (blob) => {
+            setCrop(null)
+            setBusy(true)
+            try {
+              onChange(await uploadPhoto(blob, 'pictures', 1000))
+            } catch (e) {
+              setError('Speichern fehlgeschlagen: ' + e.message)
+            } finally {
+              setBusy(false)
+            }
+          }}
+        />
+      )}
+    </>
+  )
+}
 
 /** Photo picker with preview and a remove link. */
 function PhotoField({ preview, label, removeLabel, onFile, onRemove, small = false }) {
@@ -57,11 +144,12 @@ function PhotoField({ preview, label, removeLabel, onFile, onRemove, small = fal
 }
 
 /** Colours (up to three), name and pattern of one record. */
-function DiscEditor({ disc, onChange, cover }) {
+function DiscEditor({ disc, onChange, cover, images }) {
   // Which colour slot the palette below fills: 0 = base colour, 1/2 = extra colours.
   const [slot, setSlot] = useState(0)
   const [ownShape, setOwnShape] = useState(isOwnShape(disc.shape))
-  const setColors = (colors) => onChange({ ...disc, colors, name: colorsName(colors) })
+  // with an own colour the name field stays empty to type the real name (instead of "Individuell")
+  const setColors = (colors) => onChange({ ...disc, colors, name: allPresetColors(colors) ? colorsName(colors) : '' })
   const setSlotColor = (hex) => {
     const next = [...disc.colors]
     next[Math.min(slot, next.length)] = hex
@@ -123,15 +211,19 @@ function DiscEditor({ disc, onChange, cover }) {
       <div className="chips">
         {VINYL_PATTERNS.map((p) => (
           <button type="button" key={p.id} className={'chip' + (patternList(disc.pattern).includes(p.id) ? ' on' : '')} onClick={() => onChange({ ...disc, pattern: togglePattern(disc.pattern, p.id) })}>
-            <VinylDot color={disc.colors} pattern={p.id} cover={cover} size={16} /> {p.name}
+            <VinylDot color={disc.colors} pattern={p.id} cover={disc.picture || cover} size={16} /> {p.name}
           </button>
         ))}
       </div>
 
+      {patternList(disc.pattern).includes('picture') && (
+        <PictureField value={disc.picture ?? null} images={images} onChange={(picture) => onChange({ ...disc, picture })} />
+      )}
+
       <label className="field-label">Form</label>
       <div className="chips">
         <button type="button" className={'chip' + (!disc.shape && !ownShape ? ' on' : '')} onClick={() => { setOwnShape(false); onChange({ ...disc, shape: null }) }}>
-          <VinylDot color={disc.colors} pattern={disc.pattern} cover={cover} size={18} /> Rund
+          <VinylDot color={disc.colors} pattern={disc.pattern} cover={disc.picture || cover} size={18} /> Rund
         </button>
         {SHAPES.map((sh) => (
           <button
@@ -140,7 +232,7 @@ function DiscEditor({ disc, onChange, cover }) {
             className={'chip' + (!ownShape && disc.shape === sh.id ? ' on' : '')}
             onClick={() => { setOwnShape(false); onChange({ ...disc, shape: sh.id }) }}
           >
-            <VinylDot color={disc.colors} pattern={disc.pattern} cover={cover} size={18} shape={sh.id} /> {sh.name}
+            <VinylDot color={disc.colors} pattern={disc.pattern} cover={disc.picture || cover} size={18} shape={sh.id} /> {sh.name}
           </button>
         ))}
         <button type="button" className={'chip' + (ownShape ? ' on' : '')} onClick={() => { setOwnShape(true); onChange({ ...disc, shape: isOwnShape(disc.shape) ? disc.shape : '' }) }}>
@@ -167,14 +259,22 @@ function DiscEditor({ disc, onChange, cover }) {
  * pattern per record, shape, condition, own photo, comment and "signed".
  * Used for adding and editing. `defaults` = { size, count } guessed from Discogs.
  */
-export default function ItemForm({ initial = {}, defaults = {}, cover, submitLabel, onSubmit, busy }) {
-  const [size, setSize] = useState(initial.size ?? defaults.size ?? null)
+export default function ItemForm({ initial = {}, defaults = {}, cover, images = [], submitLabel, onSubmit, busy }) {
   const [count, setCount] = useState(initial.disc_count ?? defaults.count ?? discsOf(initial).length)
   const [discs, setDiscs] = useState(() => {
     const d = discsOf(initial)
     const n = initial.disc_count ?? defaults.count ?? d.length
-    return Array.from({ length: Math.max(n, d.length) }, (_, i) => d[i] ?? d[d.length - 1])
+    const size = initial.size ?? defaults.size ?? null
+    return Array.from({ length: Math.max(n, d.length) }, (_, i) => {
+      const disc = d[i] ?? d[d.length - 1]
+      // every record has its own size; older entries only have one for the album
+      const ownSize = d[i]?.size ?? (initial.id ? size : defaults.sizes?.[i] ?? size)
+      // "Individuell" was only a stand-in name: show the field empty to type the real one
+      const name = !allPresetColors(disc.colors) && disc.name === colorsName(disc.colors) ? '' : disc.name
+      return { ...disc, name, size: ownSize ?? null }
+    })
   })
+  const setDiscSize = (i, sz) => setDiscs((prev) => prev.map((x, j) => (j === i ? { ...x, size: x.size === sz ? null : sz } : x)))
   const [active, setActive] = useState(0)
   const [condition, setCondition] = useState(initial.condition ?? null)
   const [comment, setComment] = useState(initial.comment ?? '')
@@ -197,7 +297,7 @@ export default function ItemForm({ initial = {}, defaults = {}, cover, submitLab
     if (active >= n) setActive(n - 1)
   }
   const updateDisc = (i, d) => setDiscs((prev) => prev.map((x, j) => (j === i ? d : x)))
-  const sameAsFirst = (i) => JSON.stringify(discs[i]) === JSON.stringify(discs[0])
+  const sameAsFirst = (i) => lookOf(discs[i]) === lookOf(discs[0])
 
   return (
     <form
@@ -208,9 +308,16 @@ export default function ItemForm({ initial = {}, defaults = {}, cover, submitLab
           setNumberError(true)
           return
         }
-        const used = discs.slice(0, count).map((d) => ({ ...d, name: d.name.trim() || colorsName(d.colors), shape: d.shape?.trim() || null }))
+        const used = discs.slice(0, count).map(({ picture, ...d }) => ({
+          ...d,
+          name: d.name.trim() || colorsName(d.colors),
+          shape: d.shape?.trim() || null,
+          // own picture only kept while it is a Picture Disc
+          ...(picture && patternList(d.pattern).includes('picture') ? { picture } : {}),
+        }))
         onSubmit({
-          size,
+          // the album's size = the first record's (favourite box, older lists); each record keeps its own in discs
+          size: used[0].size ?? null,
           disc_count: count,
           discs: used,
           // first record also in the old single-colour fields (filters, lists)
@@ -236,15 +343,6 @@ export default function ItemForm({ initial = {}, defaults = {}, cover, submitLab
         })
       }}
     >
-      <label className="field-label">Größe</label>
-      <div className="chips">
-        {SIZES.map((s) => (
-          <button type="button" key={s} className={'chip' + (size === s ? ' on' : '')} onClick={() => setSize(size === s ? null : s)}>
-            {s.replace('"', ' Zoll')}
-          </button>
-        ))}
-      </div>
-
       <label className="field-label">Anzahl Platten</label>
       <div className="chips">
         {Array.from({ length: MAX_DISCS }, (_, i) => i + 1).map((n) => (
@@ -254,24 +352,36 @@ export default function ItemForm({ initial = {}, defaults = {}, cover, submitLab
         ))}
       </div>
 
+      <label className="field-label">{count > 1 ? 'Größe pro Platte' : 'Größe'}</label>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className={'chips' + (count > 1 ? ' size-row' : '')}>
+          {count > 1 && <span className="size-row-label">Platte {i + 1}</span>}
+          {SIZES.map((s) => (
+            <button type="button" key={s} className={'chip' + (discs[i].size === s ? ' on' : '')} onClick={() => setDiscSize(i, s)}>
+              {count > 1 ? s : s.replace('"', ' Zoll')}
+            </button>
+          ))}
+        </div>
+      ))}
+
       <label className="field-label">{count > 1 ? 'Farbe und Form der Platten' : 'Farbe und Form der Platte'}</label>
       {count > 1 && (
         <>
           <div className="segmented disc-tabs">
             {Array.from({ length: count }, (_, i) => (
               <button type="button" key={i} className={active === i ? 'on' : ''} onClick={() => setActive(i)}>
-                <VinylDot color={discs[i].colors} pattern={discs[i].pattern} cover={cover} size={16} shape={discs[i].shape} /> Platte {i + 1}
+                <VinylDot color={discs[i].colors} pattern={discs[i].pattern} cover={discs[i].picture || cover} size={16} shape={discs[i].shape} /> Platte {i + 1}
               </button>
             ))}
           </div>
           {active > 0 && !sameAsFirst(active) && (
-            <button type="button" className="link-btn small-link" onClick={() => updateDisc(active, discs[0])}>
+            <button type="button" className="link-btn small-link" onClick={() => updateDisc(active, { ...discs[0], size: discs[active].size })}>
               Wie Platte 1 übernehmen
             </button>
           )}
         </>
       )}
-      <DiscEditor key={active} disc={discs[active]} onChange={(d) => updateDisc(active, d)} cover={cover} />
+      <DiscEditor key={active} disc={discs[active]} onChange={(d) => updateDisc(active, d)} cover={cover} images={images} />
 
       <label className="field-label">Zustand</label>
       <div className="chips">

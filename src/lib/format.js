@@ -91,6 +91,9 @@ export const conditionName = (id) => CONDITIONS.find((c) => c.id === id)?.name ?
 export const MAX_DISCS = 4
 export const MAX_DISC_COLORS = 3
 
+/** True when every colour is one of the presets (then the colour name can be filled in by itself). */
+export const allPresetColors = (colors) => colors.every((hex) => VINYL_COLORS.some((c) => c.hex === hex))
+
 /** Name for a set of colours, e.g. "Rot / Weiß". Unknown hex values become "Individuell". */
 export const colorsName = (colors) =>
   colors.map((hex) => VINYL_COLORS.find((c) => c.hex === hex)?.name ?? 'Individuell').join(' / ')
@@ -116,14 +119,18 @@ export function discsOf(item = {}) {
   ]
 }
 
-/** Size and number of records from a Discogs release's formats ({ size, count }). */
+/** Size of one Discogs format entry ('12"', or LP without size = 12"); null if unknown. */
+const sizeInDescs = (descs = []) => SIZES.find((s) => descs.includes(s)) ?? (descs.includes('LP') ? '12"' : null)
+
+/**
+ * Size and number of records from a Discogs release's formats ({ size, count, sizes }).
+ * `sizes` has one entry per record, e.g. ['12"', '7"'] for an LP with a bonus 7".
+ */
 export function vinylFormatDefaults(formats = []) {
   const vinyl = formats.filter((f) => f.name === 'Vinyl')
-  const count = vinyl.reduce((n, f) => n + (Number(f.qty) || 1), 0)
-  const descs = vinyl.flatMap((f) => f.descriptions ?? [])
-  let size = SIZES.find((s) => descs.includes(s)) ?? null
-  if (!size && descs.includes('LP')) size = '12"'
-  return { size, count: Math.min(MAX_DISCS, Math.max(1, count || 1)) }
+  const size = sizeInDescs(vinyl.flatMap((f) => f.descriptions ?? []))
+  const sizes = vinyl.flatMap((f) => Array(Math.max(1, Number(f.qty) || 1)).fill(sizeInDescs(f.descriptions) ?? size))
+  return { size: sizes[0] ?? size, count: Math.min(MAX_DISCS, Math.max(1, sizes.length || 1)), sizes: sizes.slice(0, MAX_DISCS) }
 }
 
 /** Size from a search result's flat format list like ['Vinyl', 'LP', 'Album'] (LP without size = 12"). */
@@ -131,24 +138,35 @@ export function searchSizeOf(fmt = []) {
   return SIZES.find((sz) => fmt.includes(sz)) ?? (fmt.includes('LP') ? '12"' : null)
 }
 
-/** Same as vinylFormatDefaults, read from a stored format text like '2× Vinyl (LP, 12", Album)'. */
+/** Same as vinylFormatDefaults, read from a stored format text like '2× Vinyl (LP, 12", Album) + Vinyl (7")'. */
 export function formatTextDefaults(text = '') {
-  const count = (text ?? '')
+  const t = text ?? ''
+  const any = SIZES.find((s) => t.includes(s)) ?? (/\bLP\b/.test(t) ? '12"' : null)
+  const sizes = t
     .split(' + ')
-    .map((part) => part.match(/^(?:(\d+)×\s*)?Vinyl/))
-    .filter(Boolean)
-    .reduce((n, m) => n + (Number(m[1]) || 1), 0)
-  const size = SIZES.find((s) => text?.includes(s)) ?? (/\bLP\b/.test(text ?? '') ? '12"' : null)
-  return { size, count: Math.min(MAX_DISCS, Math.max(1, count || 1)) }
+    .map((part) => ({ part, m: part.match(/^(?:(\d+)×\s*)?Vinyl/) }))
+    .filter(({ m }) => m)
+    .flatMap(({ part, m }) => {
+      const own = SIZES.find((s) => part.includes(s)) ?? (/\bLP\b/.test(part) ? '12"' : null)
+      return Array(Number(m[1]) || 1).fill(own ?? any)
+    })
+  return { size: sizes[0] ?? any, count: Math.min(MAX_DISCS, Math.max(1, sizes.length || 1)), sizes: sizes.slice(0, MAX_DISCS) }
 }
 
 /** Size of an item; older items without a stored size fall back to their Discogs format text. */
 export const sizeOf = (item) => item.size ?? formatTextDefaults(item.format).size
 
-/** Short format line for the collection list, e.g. '7" • 2x Vinyl'. */
+/** Sizes of all records of an item, each size once, e.g. ['12"', '7"']. Records without own size use the item's. */
+export function sizesOf(item) {
+  const count = item.disc_count ?? discsOf(item).length
+  const all = discsOf(item).slice(0, count).map((d) => d.size ?? sizeOf(item))
+  return [...new Set(all.filter(Boolean))]
+}
+
+/** Short format line for the collection list, e.g. '12" + 7" • 2x Vinyl'. */
 export function formatShort(item) {
   const count = item.disc_count ?? formatTextDefaults(item.format).count
-  return [sizeOf(item), `${count}x Vinyl`].filter(Boolean).join(' • ')
+  return [sizesOf(item).join(' + ') || null, `${count}x Vinyl`].filter(Boolean).join(' • ')
 }
 
 // Rough colour groups for the collection filter, so the list stays short however

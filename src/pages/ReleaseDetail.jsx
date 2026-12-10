@@ -155,7 +155,7 @@ export default function ReleaseDetail() {
         onRemove={order ? removeOrder : undefined}
       />
       <Sheet open={adding} onClose={() => !busy && setAdding(false)} title="Zur Sammlung hinzufügen" full>
-        <ItemForm defaults={vinylFormatDefaults(data.release.formats)} cover={record.thumb_url} submitLabel="Hinzufügen" busy={busy} onSubmit={save} />
+        <ItemForm defaults={vinylFormatDefaults(data.release.formats)} cover={record.thumb_url} images={record.images} submitLabel="Hinzufügen" busy={busy} onSubmit={save} />
       </Sheet>
     </RecordDetails>
   )
