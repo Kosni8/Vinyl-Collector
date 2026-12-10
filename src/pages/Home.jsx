@@ -640,7 +640,20 @@ function Ordered() {
   )
 }
 
+// Records of an album that look different, each once (for the dots on its spine).
+function spineDiscs(item) {
+  const seen = new Set()
+  return discsOf(item).filter(({ size, ...d }) => {
+    const key = JSON.stringify(d)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 function Spine({ item, label, onClick, tilt }) {
+  // the variant at a glance: a small record in its colours and pattern at the bottom
+  const dots = item ? spineDiscs(item).slice(0, 3) : []
   return (
     <button
       className={'spine' + (item ? '' : ' empty') + (tilt ? ' tilt' : '')}
@@ -649,9 +662,16 @@ function Spine({ item, label, onClick, tilt }) {
       aria-label={item ? `${label ? label + ': ' : ''}${item.title} – ${item.artist}` : 'Leerer Platz'}
     >
       {item && (
-        <span className="spine-text">
-          <Marquee vertical speed={22} text={`${item.title} – ${item.artist}`} />
-        </span>
+        <>
+          <span className="spine-text" style={{ bottom: 8 + dots.length * 18 }}>
+            <Marquee vertical speed={22} text={`${item.title} – ${item.artist}`} />
+          </span>
+          <span className="spine-dots">
+            {dots.map((d, i) => (
+              <VinylDot key={i} color={d.colors} pattern={d.pattern} cover={d.picture || item.thumb_url} shape={d.shape} size={16} />
+            ))}
+          </span>
+        </>
       )}
     </button>
   )

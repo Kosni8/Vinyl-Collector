@@ -464,3 +464,7 @@ textarea.text-input { resize: vertical; }
 .picture-choice.own { align-content: center; gap: 2px; cursor: pointer; }
 .picture-choice.own small { font-size: 10px; }
 .picture-choice.disabled, .picture-choice:disabled { opacity: 0.5; }
+
+/* vinyl variant on the shelf spines: small records at the bottom */
+.spine-dots { position: absolute; left: 0; right: 0; bottom: 4px; display: flex; flex-direction: column-reverse; align-items: center; gap: 2px; pointer-events: none; }
+.spine-dots .vinyl-art { display: block; filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.25)); }
